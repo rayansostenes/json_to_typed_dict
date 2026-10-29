@@ -1,6 +1,6 @@
 import pytest
 
-from json2type.formats import NumberFormat, StringFormat
+from json2type.formats import NumberFormat, StringFormat, key_tokens
 from tests.records import SHA256, UUIDS
 
 
@@ -72,3 +72,24 @@ def test_preferred_follows_declaration_order() -> None:
 )
 def test_number_formats(key: str | None, value: float, expected: set[NumberFormat]) -> None:
     assert NumberFormat.matching(value, key) == expected
+
+
+@pytest.mark.parametrize(
+    ("key", "tokens"),
+    [
+        ("createdAt", ("created", "at")),
+        ("created_at", ("created", "at")),
+        ("created-at", ("created", "at")),
+        ("CreatedAt", ("created", "at")),
+        ("CREATED_AT", ("created", "at")),
+        ("HTTPServerTime", ("http", "server", "time")),
+        ("sha256Hash", ("sha256", "hash")),
+    ],
+)
+def test_key_tokens(key: str, tokens: tuple[str, ...]) -> None:
+    assert key_tokens(key) == tokens
+
+
+def test_key_gates_match_whole_words() -> None:
+    assert StringFormat.matching([SHA256], key="rehashed") == set()
+    assert NumberFormat.matching(1761782400, "updated") == set()

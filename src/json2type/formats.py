@@ -5,6 +5,25 @@ from collections.abc import Callable, Iterable
 from typing import Any, NamedTuple
 
 
+def key_tokens(key: str) -> tuple[str, ...]:
+    """Lowercase words of a key: createdAt, created_at, CREATED-AT -> created, at."""
+    spaced = re.sub(r"([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])", r"\1\3 \2\4", key)
+    return tuple(word.lower() for word in re.split(r"[^A-Za-z0-9]+", spaced) if word)
+
+
+def is_hash_key(tokens: tuple[str, ...]) -> bool:
+    return any(
+        token in {"hash", "digest", "checksum", "md5"} or re.fullmatch(r"sha\d*", token)
+        for token in tokens
+    )
+
+
+def is_time_key(tokens: tuple[str, ...]) -> bool:
+    """createdAt, updated_at, startTime, timestamp, ts, expiryDate, epoch..."""
+    time_words = {"time", "timestamp", "epoch", "date", "datetime", "ts"}
+    return bool(tokens) and (tokens[-1] == "at" or any(t in time_words for t in tokens))
+
+
 def is_ip_address(version: int) -> Callable[[str], bool]:
     def check(value: str) -> bool:
         try:
@@ -19,8 +38,8 @@ class Spec(NamedTuple):
     pattern: str
     annotation: str
     flags: int = 0
-    # When set, the format also requires the field name to match
-    key_pattern: str | None = None
+    # When set, the format also requires the field name's words to match
+    key_check: Callable[[tuple[str, ...]], bool] | None = None
     check: Callable[[str], bool] | None = None
 
 
@@ -29,7 +48,7 @@ class StringFormat(enum.Enum):
 
     regex: re.Pattern[str]
     annotation: str
-    key_regex: re.Pattern[str] | None
+    key_check: Callable[[tuple[str, ...]], bool] | None
     check: Callable[[str], bool] | None
 
     UUID = Spec(
@@ -59,7 +78,7 @@ class StringFormat(enum.Enum):
         r"[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64}|[0-9a-f]{128}",
         "HashStr",
         re.IGNORECASE,
-        key_pattern=r"hash|sha\d*|digest|checksum",
+        key_check=is_hash_key,
     )
     SEMVER = Spec(
         r"v?\d+\.\d+\.\d+(-[0-9a-z.-]+)?(\+[0-9a-z.-]+)?", "SemVerStr", re.IGNORECASE
@@ -75,9 +94,7 @@ class StringFormat(enum.Enum):
         spec = Spec(*fields)
         self.regex = re.compile(spec.pattern, spec.flags)
         self.annotation = spec.annotation
-        self.key_regex = (
-            re.compile(spec.key_pattern, re.IGNORECASE) if spec.key_pattern else None
-        )
+        self.key_check = spec.key_check
         self.check = spec.check
 
     @property
@@ -85,8 +102,8 @@ class StringFormat(enum.Enum):
         return "str"
 
     def accepts_key(self, key: str | None) -> bool:
-        return self.key_regex is None or (
-            key is not None and bool(self.key_regex.search(key))
+        return self.key_check is None or (
+            key is not None and self.key_check(key_tokens(key))
         )
 
     def accepts(self, value: str) -> bool:
@@ -112,10 +129,6 @@ class StringFormat(enum.Enum):
     @classmethod
     def preferred(cls, formats: set[StringFormat]) -> StringFormat | None:
         return min(formats, key=list(cls).index, default=None)
-
-
-# Field names hinting at a point in time: createdAt, updated_at, timestamp, ts...
-TIME_KEY = re.compile(r"[Tt]ime|[Ee]poch|[Dd]ate|(^|_)(at|ts)$|[a-z0-9](At|Ts)$")
 
 
 class NumberFormat(enum.Enum):
@@ -148,7 +161,7 @@ class NumberFormat(enum.Enum):
 
     @classmethod
     def matching(cls, value: float, key: str | None) -> set[NumberFormat]:
-        if key is None or not TIME_KEY.search(key):
+        if key is None or not is_time_key(key_tokens(key)):
             return set()
         return {fmt for fmt in cls if fmt.minimum <= value < fmt.maximum}
 
