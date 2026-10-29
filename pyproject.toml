@@ -1,0 +1,34 @@
+[project]
+name = "json-to-typed-dict"
+version = "0.1.0"
+description = "Converts a stream of JSON data into TypedDict definitions"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.14"
+dependencies = []
+
+[project.scripts]
+json2type = "json2type.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "json2type"
+
+[dependency-groups]
+dev = [
+    "black",
+    "pyright",
+    "pytest",
+    # Generated types use PEP 764 inline TypedDicts, not in stdlib typing yet
+    "typing-extensions",
+]
+
+[tool.pyright]
+pythonVersion = "3.14"
+typeCheckingMode = "strict"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
