@@ -1,12 +1,13 @@
-import typing as t
+from typing import Literal, TypedDict
 
-class RootDict(t.TypedDict):
+
+class RootDict(TypedDict):
     limit: int
     price: int
-    value: t.Literal['']
-    excess: t.Literal['No', 'Yes']
-    coverage: t.Literal['do', 'fiduciary', 'epli']
+    value: Literal['']
+    excess: Literal['No', 'Yes']
+    coverage: Literal['do', 'epli', 'fiduciary']
     retention: int
-    bundled_with: t.Literal['Other', 'epli', 'crm', 'mpl']
+    bundled_with: Literal['mpl', 'crm', 'epli', 'Other']
 
 RootType = list[RootDict]
