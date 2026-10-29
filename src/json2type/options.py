@@ -1,0 +1,49 @@
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True, kw_only=True)
+class Options:
+    max_literal_values: int = field(
+        default=9, metadata={"help": "most distinct values a string can have as a Literal"}
+    )
+    max_literal_length: int = field(
+        default=64, metadata={"help": "longest string allowed in a Literal or as a tag"}
+    )
+    literals_can_contain_spaces: bool = field(
+        default=False,
+        metadata={"help": "allow strings with whitespace in Literals and as tags"},
+    )
+    max_variants: int = field(
+        default=128, metadata={"help": "most variants a tagged union can have"}
+    )
+    min_samples_per_variant: int = field(
+        default=2,
+        metadata={"help": "records a tagged union needs per variant, on average"},
+    )
+    max_typed_dict_keys: int = field(
+        default=64,
+        metadata={"help": "objects with more keys (after tag splitting) become dict[str, ...]"},
+    )
+    min_split_gain: float = field(
+        default=0.5,
+        metadata={"help": "fraction of the shape disorder a tag must explain (0-1)"},
+    )
+    max_discovery_passes: int = field(
+        default=10, metadata={"help": "passes over the input to find tags and maps"}
+    )
+    max_shape_depth: int = field(
+        default=3,
+        metadata={"help": "nesting depth that counts towards a shape when scoring tags"},
+    )
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.min_split_gain < 1:
+            raise ValueError("min_split_gain must be in [0, 1)")
+
+    def is_literal_like(self, value: str) -> bool:
+        """Whether a string can appear in a Literal, and so serve as a tag."""
+        if len(value) > self.max_literal_length:
+            return False
+        return self.literals_can_contain_spaces or not any(
+            char.isspace() for char in value
+        )
