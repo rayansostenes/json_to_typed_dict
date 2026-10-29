@@ -39,6 +39,8 @@ class Field:
     required: bool
     # Values of the tag field selecting this record's variant
     tag: tuple[TagValue, ...] | None = None
+    # Whether this is the tag telling apart the variants of the enclosing union
+    discriminator: bool = False
     comment: str | None = field(default=None, compare=False)
 
 
@@ -96,7 +98,9 @@ class Renderer(ABC):
             taken.add(name)
             self.names[id] = name
 
-    def type_str(self, type_def: TypeDef, keep_name: bool = False) -> str:
+    def type_str(
+        self, type_def: TypeDef, keep_name: bool = False, tag_key: str | None = None
+    ) -> str:
         match type_def:
             case TagDef():
                 return self.literals(type_def.values)
@@ -107,7 +111,7 @@ class Renderer(ABC):
             case LiteralTypeDef():
                 return self.primitive(type_def.type)
             case ObjectDef():
-                return self._record(type_def, keep_name)
+                return self._record(type_def, keep_name, tag_key)
             case MapDef():
                 keys = self._map_key(type_def.keys)
                 return self.map_type(keys, self.type_str(type_def.values))
@@ -131,11 +135,16 @@ class Renderer(ABC):
         return self.union(self.variant_types(union))
 
     def variant_types(self, union: TaggedUnionDef) -> list[str]:
+        key = discriminator(union)
         variants = sorted(union.variants.items())
-        return [self.type_str(variant, keep_name=True) for _, variant in variants]
+        return [self.type_str(variant, True, key) for _, variant in variants]
+
+    def supports(self, fmt: Format) -> bool:
+        """Whether the target has a type for values of this format."""
+        return True
 
     def _string(self, string: MaybeStringEnumDef) -> str:
-        if fmt := string.format:
+        if (fmt := string.format) and self.supports(fmt):
             self.formats.add(fmt)
             return self.format_type(fmt)
         if not string.is_open:
@@ -143,7 +152,7 @@ class Renderer(ABC):
         return self.primitive(TypeEnum.STRING)
 
     def _number(self, number: NumberDef) -> str:
-        if fmt := number.format:
+        if (fmt := number.format) and self.supports(fmt):
             self.formats.add(fmt)
             return self.format_type(fmt)
         if number.is_literal:
@@ -151,12 +160,12 @@ class Renderer(ABC):
         return self.primitive(number.type)
 
     def _map_key(self, keys: MaybeStringEnumDef | None) -> str:
-        if keys and (fmt := keys.format):
+        if keys and (fmt := keys.format) and self.supports(fmt):
             self.formats.add(fmt)
             return self.format_type(fmt)
         return self.primitive(TypeEnum.STRING)
 
-    def _record(self, obj: ObjectDef, keep_name: bool) -> str:
+    def _record(self, obj: ObjectDef, keep_name: bool, tag_key: str | None) -> str:
         if not obj.properties:
             return self.empty_object()
         body = tuple(
@@ -165,6 +174,7 @@ class Renderer(ABC):
                 self.type_str(value),
                 obj.keys_statistic[key] == obj.count,
                 tuple(value.values) if isinstance(value, TagDef) else None,
+                key == tag_key,
                 self._comment(value, obj.keys_statistic[key] / obj.count),
             )
             for key, value in obj.properties.items()

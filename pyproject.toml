@@ -20,6 +20,9 @@ module-name = "json2type"
 [dependency-groups]
 dev = [
     "black",
+    "jsonschema>=4.26.0",
+    "msgspec>=0.22.0",
+    "pydantic>=2.14.2",
     "pyright",
     "pytest",
     # Generated types use PEP 764 inline TypedDicts, not in stdlib typing yet

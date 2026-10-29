@@ -1,5 +1,7 @@
 """Type definitions inferred from the records, and how they merge."""
 
+import copy
+import dataclasses
 import enum
 from collections import Counter
 from collections.abc import Iterable
@@ -277,6 +279,42 @@ def merge_types(a: TypeDef, b: TypeDef) -> TypeDef:
         else:
             items.append(item)
     return items[0] if len(items) == 1 else OneOfDef(name=a.name, items=items)
+
+
+def rebased(type_def: TypeDef, old: str, new: str) -> TypeDef:
+    """A deep copy whose paths starting with `old` start with `new` instead."""
+
+    def rebase(path: str) -> str:
+        return new + path.removeprefix(old) if path.startswith(old) else path
+
+    def walk(value: object) -> None:
+        match value:
+            case TaggedUnionDef():
+                value.variants = {rebase(p): v for p, v in value.variants.items()}
+            case _:
+                pass
+        if isinstance(value, TypeDef):
+            value.name = rebase(value.name)
+            for f in dataclasses.fields(value):
+                walk(getattr(value, f.name))
+        elif isinstance(value, dict | list):
+            items = cast(dict[object, object] | list[object], value)
+            for item in items.values() if isinstance(items, dict) else items:
+                walk(item)
+
+    result = copy.deepcopy(type_def)
+    walk(result)
+    return result
+
+
+def merged_variants(union: TaggedUnionDef, path: str) -> list[TypeDef]:
+    """The variants of `union` under `path`, merged into one definition each
+    of a kind (ObjectDef, MapDef), named after `path`."""
+    result: TypeDef = NeverDef()
+    for variant_path, variant in union.variants.items():
+        if variant_path.startswith(path):
+            result = merge_types(result, rebased(variant, variant_path, path))
+    return result.items if isinstance(result, OneOfDef) else [result]
 
 
 @dataclass(frozen=True)

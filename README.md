@@ -14,7 +14,22 @@ $ uv tool install git+<repo-url>   # or `uv tool install .` from a checkout
 $ cat example.jsonl | json2type
 ```
 
-Use `--target typescript` to generate TypeScript interfaces instead of TypedDicts.
+Targets (`--target`):
+
+| Target        | Output                                              |
+| ------------- | --------------------------------------------------- |
+| `python`      | TypedDicts (default)                                |
+| `pydantic`    | Pydantic models, discriminated unions               |
+| `msgspec`     | msgspec Structs, tagged unions                      |
+| `typescript`  | TypeScript interfaces                               |
+| `zod`         | Zod 4 schemas with their inferred types             |
+| `json-schema` | JSON Schema 2020-12                                 |
+
+- `--comments` annotates fields with how often they appear, sample strings
+  and number ranges.
+- `--explain` prints why each path became a tagged union, an untagged union
+  or a map, with the scores of the candidates.
+
 See `json2type --help` for the inference options. Requires Python 3.14+.
 
 ## Development
