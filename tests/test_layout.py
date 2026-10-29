@@ -81,11 +81,101 @@ def test_nested_tags_split_variants_again() -> None:
     ],
 )
 def test_no_tag(records: list[object]) -> None:
-    assert discover_layout(records) == Layout()
+    assert discover_layout(records).discriminators == {}
 
 
 def test_max_variants() -> None:
-    assert discover_layout(events(), Options(max_variants=2)) == Layout()
+    assert discover_layout(events(), Options(max_variants=2)).discriminators == {}
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "tag"),
+    [
+        pytest.param(True, False, "is_group", id="bool"),
+        pytest.param(1, 2, "version", id="int"),
+    ],
+)
+def test_non_string_tags(first: object, second: object, tag: str) -> None:
+    records = [
+        {tag: first, "members": [i]} if i % 2 else {tag: second, "user": i}
+        for i in range(40)
+    ]
+
+    assert discover_layout(records) == Layout(discriminators={"$": tag})
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param([0, 32], id="far apart"),
+        pytest.param([1, 2], id="too few repeats"),
+    ],
+)
+def test_ints_that_are_not_codes_are_not_tags(values: list[int]) -> None:
+    count = 40 if values[1] > 2 else 12
+    records = [
+        {"n": values[i % 2], "a" if i % 2 else "b": i} for i in range(count)
+    ]
+
+    assert discover_layout(records).discriminators == {}
+
+
+def test_untagged_union() -> None:
+    records = alternating({"text": "t", "lang": "en"}, {"url": "u", "alt": "a"})
+
+    assert discover_layout(records) == Layout(
+        unions={"$": {"Text": frozenset({"text", "lang"}), "Url": frozenset({"url", "alt"})}}
+    )
+
+
+@pytest.mark.parametrize(
+    "records",
+    [
+        pytest.param(alternating({"a": 1, "b": 1}, {"a": 1}), id="optional key"),
+        pytest.param(
+            alternating({"a": 1, "b": 1}, {"b": 1, "c": 1}, {"a": 1, "c": 1}),
+            id="no key of its own",
+        ),
+    ],
+)
+def test_no_untagged_union(records: list[object]) -> None:
+    assert discover_layout(records) == Layout()
+
+
+def test_tag_found_on_own_keys_despite_nested_disorder() -> None:
+    # Tool inputs differ wildly, hiding how well `type` explains the own keys
+    records = [
+        {"type": "text", "text": f"t{i}"}
+        if i % 2
+        else {"type": "tool", "id": f"i{i}", "input": {f"k{i % 7}": 1, f"j{i % 5}": 2}}
+        for i in range(60)
+    ]
+
+    assert discover_layout(records).discriminators == {"$": "type"}
+
+
+def test_tags_naming_things_are_not_tags() -> None:
+    # Every record repeats the same tool definitions, differing only in schemas
+    tools = [
+        {"name": "bash", "description": "Run", "schema": {"command": "str"}},
+        {"name": "read", "description": "Read", "schema": {"path": "str", "limit": "int"}},
+        {"name": "edit", "description": "Edit", "schema": {"old": "str", "new": "str"}},
+    ]
+    records = [{"id": i, "tools": tools} for i in range(30)]
+
+    assert discover_layout(records).discriminators == {}
+
+
+def test_explain() -> None:
+    lines = list[str]()
+    records = alternating({"type": "text", "text": "t"}, {"type": "image", "url": "u"})
+
+    discover_layout(records, explain=lines.append)
+
+    assert lines[:2] == ["pass 1 $", "  tag type"]
+    assert lines[2] == (
+        "  tag type (2 variants): disorder 120 -> 0 (100% explained), cost 138 -> 20"
+    )
 
 
 def test_min_samples_per_variant() -> None:
@@ -138,6 +228,18 @@ def test_key_limit_applies_after_tag_splitting() -> None:
     records = alternating({"type": "a"} | wide_a, {"type": "b"} | wide_b)
 
     assert discover_layout(records) == Layout(discriminators={"$": "type"})
+
+
+def test_decisions_below_a_new_map_are_dropped() -> None:
+    # Values of a wide map are pooled under `/*` once it is known to be a map
+    records = [
+        {"byId": {f"k{j}": {"type": "a", "x": j} if j % 2 else {"type": "b", "y": j} for j in range(70)}}
+        for _ in range(3)
+    ]
+
+    assert discover_layout(records) == Layout(
+        discriminators={"$/byId/*": "type"}, maps={"$/byId"}
+    )
 
 
 def test_tags_are_found_inside_map_values() -> None:

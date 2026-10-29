@@ -23,7 +23,8 @@ def generate(
     records: Iterable[object],
     options: Options = Options(),
     target: Target = Target.PYTHON,
+    comments: bool = False,
 ) -> str:
     """Source code typing `records`, which must be re-iterable (e.g. a list)."""
     layout = discover_layout(records, options)
-    return render(build_types(records, layout, options), target)
+    return render(build_types(records, layout, options), target, comments)

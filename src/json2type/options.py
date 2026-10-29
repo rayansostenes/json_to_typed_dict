@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 
@@ -20,6 +21,14 @@ class Options:
         default=2,
         metadata={"help": "records a tagged union needs per variant, on average"},
     )
+    max_untagged_signatures: int = field(
+        default=256,
+        metadata={"help": "most distinct key sets to cluster into an untagged union"},
+    )
+    min_int_literal_repeats: int = field(
+        default=10,
+        metadata={"help": "times each int must repeat, on average, to be a Literal"},
+    )
     max_typed_dict_keys: int = field(
         default=64,
         metadata={"help": "objects with more keys (after tag splitting) become dict[str, ...]"},
@@ -39,6 +48,13 @@ class Options:
     def __post_init__(self) -> None:
         if not 0 <= self.min_split_gain < 1:
             raise ValueError("min_split_gain must be in [0, 1)")
+
+    def is_enum_like(self, values: Collection[int]) -> bool:
+        """Whether ints look like codes or versions: few and close together."""
+        return (
+            len(values) <= self.max_literal_values
+            and max(values) - min(values) < 2 * len(values)
+        )
 
     def is_literal_like(self, value: str) -> bool:
         """Whether a string can appear in a Literal, and so serve as a tag."""

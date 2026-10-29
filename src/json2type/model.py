@@ -1,17 +1,16 @@
 """Type definitions inferred from the records, and how they merge."""
 
-import builtins
 import enum
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from types import NoneType
-from typing import Literal, Self, assert_never, cast
+from typing import Self, cast
 
-from json2type.formats import StringFormat
-from json2type.layout import Layout
+from json2type.formats import NumberFormat, StringFormat
+from json2type.layout import Layout, TagValue, tag_keys
 from json2type.options import Options
 from json2type.paths import MAP_KEYS_SEGMENT, ROOT, field_name
+
 
 class TypeEnum(enum.Enum):
     STRING = "string"
@@ -30,52 +29,76 @@ class TypeEnum(enum.Enum):
     NEVER = "never"
 
 
+# Definitions of the same kind merge into one; different kinds form a OneOfDef
+KIND_BY_TYPE = {TypeEnum.INT: "number", TypeEnum.FLOAT: "number"}
+
+
 @dataclass(kw_only=True)
 class TypeDef:
     name: str = field(repr=False)
     type: TypeEnum
 
+    @property
+    def kind(self) -> str:
+        return KIND_BY_TYPE.get(self.type, self.type.value)
+
+    def merge(self, other: TypeDef) -> TypeDef:
+        """Merge a definition of the same kind and name, possibly in place."""
+        return self
+
 
 @dataclass(kw_only=True)
 class LiteralTypeDef(TypeDef):
-    type: Literal[
-        TypeEnum.STRING, TypeEnum.INT, TypeEnum.FLOAT, TypeEnum.BOOL, TypeEnum.NONE
-    ]
-
-    @classmethod
-    def from_type(cls, t: builtins.type, name: str) -> Self:
-        # Constructing a dict with a list of tuples allows pytight to infer a narrower type
-        # for the dict keys and values
-        type_map = dict(  # noqa: C406
-            (
-                (str, TypeEnum.STRING),
-                (int, TypeEnum.INT),
-                (float, TypeEnum.FLOAT),
-                (bool, TypeEnum.BOOL),
-                (NoneType, TypeEnum.NONE),
-            )
-        )
-        return cls(name=name, type=type_map[t])
+    """A bool or None."""
 
 
 @dataclass(kw_only=True)
-class MaybeStringEnumDef(LiteralTypeDef):
-    type: Literal[TypeEnum.STRING] = field(
-        init=False, default=TypeEnum.STRING, repr=False
-    )
+class TagDef(TypeDef):
+    """The field selecting a tagged union's variant: always a Literal."""
+
+    values: list[TagValue]
+
+    @classmethod
+    def of(cls, value: TagValue, name: str) -> Self:
+        match value:
+            case bool():
+                type_ = TypeEnum.BOOL
+            case int():
+                type_ = TypeEnum.INT
+            case str():
+                type_ = TypeEnum.STRING
+        return cls(name=name, type=type_, values=[value])
+
+    @property
+    def kind(self) -> str:
+        return "tag"
+
+    def merge(self, other: TypeDef) -> Self:
+        assert isinstance(other, TagDef)
+        self.values += [value for value in other.values if value not in self.values]
+        return self
+
+
+@dataclass(kw_only=True)
+class MaybeStringEnumDef(TypeDef):
+    type: TypeEnum = field(init=False, default=TypeEnum.STRING, repr=False)
     values: Counter[str]
     options: Options = field(repr=False, compare=False)
     is_open: bool = field(default=False, init=False)
     formats: set[StringFormat] = field(init=False, repr=False)
+    sample: str | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.formats = StringFormat.matching(self.values, field_name(self.name))
+        self.sample = next(iter(self.values), None)
         self._open_if_not_enum_like()
 
-    def merge(self, other: MaybeStringEnumDef) -> Self:
+    def merge(self, other: TypeDef) -> Self:
+        assert isinstance(other, MaybeStringEnumDef)
         self.formats &= other.formats
         self.values.update(other.values)
         self.is_open = self.is_open or other.is_open
+        self.sample = self.sample if self.sample is not None else other.sample
         self._open_if_not_enum_like()
         return self
 
@@ -93,34 +116,86 @@ class MaybeStringEnumDef(LiteralTypeDef):
 
 
 @dataclass(kw_only=True)
+class NumberDef(TypeDef):
+    type: TypeEnum
+    options: Options = field(repr=False, compare=False)
+    # Int values while few enough to be a Literal
+    values: Counter[int] = field(default_factory=Counter[int])
+    count: int = field(default=1, repr=False)
+    minimum: float = field(default=0, repr=False, compare=False)
+    maximum: float = field(default=0, repr=False, compare=False)
+    is_open: bool = field(default=False, repr=False)
+    formats: set[NumberFormat] = field(default_factory=set[NumberFormat], repr=False)
+
+    @classmethod
+    def of(cls, value: int | float, name: str, options: Options) -> Self:
+        is_int = isinstance(value, int)
+        return cls(
+            name=name,
+            type=TypeEnum.INT if is_int else TypeEnum.FLOAT,
+            options=options,
+            values=Counter([value]) if is_int else Counter[int](),
+            minimum=value,
+            maximum=value,
+            is_open=not is_int,
+            formats=NumberFormat.matching(value, field_name(name)),
+        )
+
+    def merge(self, other: TypeDef) -> Self:
+        assert isinstance(other, NumberDef)
+        if other.type == TypeEnum.FLOAT:
+            self.type = TypeEnum.FLOAT
+        self.count += other.count
+        self.minimum = min(self.minimum, other.minimum)
+        self.maximum = max(self.maximum, other.maximum)
+        self.formats &= other.formats
+        self.values.update(other.values)
+        self.is_open = (
+            self.is_open
+            or other.is_open
+            or len(self.values) > self.options.max_literal_values
+        )
+        if self.is_open:
+            self.values.clear()
+        return self
+
+    @property
+    def is_literal(self) -> bool:
+        """Ints with a few values, each seen many times: likely codes, not counts."""
+        repeats = self.options.min_int_literal_repeats
+        return (
+            not self.is_open
+            and len(self.values) > 1
+            and self.options.is_enum_like(self.values)
+            and self.count >= repeats * len(self.values)
+        )
+
+    @property
+    def format(self) -> NumberFormat | None:
+        return NumberFormat.preferred(self.formats)
+
+
+@dataclass(kw_only=True)
 class ObjectDef(TypeDef):
     properties: dict[str, TypeDef]
-    type: Literal[TypeEnum.OBJECT] = field(
-        init=False, default=TypeEnum.OBJECT, repr=False
-    )
+    type: TypeEnum = field(init=False, default=TypeEnum.OBJECT, repr=False)
     count: int = field(default=1, repr=False, init=False)
     keys_statistic: Counter[str] = field(
         default_factory=Counter[str], repr=False, init=False
     )
 
     def __post_init__(self) -> None:
-        self.keys_statistic.update(self.keys)
+        self.keys_statistic.update(self.properties.keys())
 
-    def merge(self, other: ObjectDef) -> Self:
+    def merge(self, other: TypeDef) -> Self:
+        assert isinstance(other, ObjectDef)
         self.count += other.count
         self.keys_statistic.update(other.keys_statistic)
-        for other_key, other_value in other.properties.items():
-            if other_key in self.properties:
-                self.properties[other_key] = merge_types(
-                    self.properties[other_key], other_value
-                )
-            else:
-                self.properties[other_key] = other_value
+        for key, value in other.properties.items():
+            if key in self.properties:
+                value = merge_types(self.properties[key], value)
+            self.properties[key] = value
         return self
-
-    @property
-    def keys(self) -> set[str]:
-        return set(self.properties.keys())
 
     @property
     def not_required_keys(self) -> set[str]:
@@ -131,9 +206,10 @@ class ObjectDef(TypeDef):
 class MapDef(TypeDef):
     keys: MaybeStringEnumDef | None
     values: TypeDef
-    type: Literal[TypeEnum.MAP] = field(init=False, default=TypeEnum.MAP, repr=False)
+    type: TypeEnum = field(init=False, default=TypeEnum.MAP, repr=False)
 
-    def merge(self, other: MapDef) -> Self:
+    def merge(self, other: TypeDef) -> Self:
+        assert isinstance(other, MapDef)
         if self.keys is None or other.keys is None:
             self.keys = self.keys or other.keys
         else:
@@ -144,13 +220,14 @@ class MapDef(TypeDef):
 
 @dataclass(kw_only=True)
 class TaggedUnionDef(TypeDef):
-    # Variant path -> object definition of that variant
-    variants: dict[str, MapDef | ObjectDef]
-    type: Literal[TypeEnum.TAGGED_UNION] = field(
-        init=False, default=TypeEnum.TAGGED_UNION, repr=False
-    )
+    """Objects told apart by tags, or by key sets for untagged unions."""
 
-    def merge(self, other: TaggedUnionDef) -> Self:
+    # Variant path -> definition of that variant
+    variants: dict[str, MapDef | ObjectDef]
+    type: TypeEnum = field(init=False, default=TypeEnum.TAGGED_UNION, repr=False)
+
+    def merge(self, other: TypeDef) -> Self:
+        assert isinstance(other, TaggedUnionDef)
         for path, variant in other.variants.items():
             if path in self.variants:
                 variant = cast(
@@ -163,104 +240,43 @@ class TaggedUnionDef(TypeDef):
 @dataclass(kw_only=True)
 class ArrayDef(TypeDef):
     items: TypeDef
-    type: Literal[TypeEnum.ARRAY] = field(
-        init=False, default=TypeEnum.ARRAY, repr=False
-    )
+    type: TypeEnum = field(init=False, default=TypeEnum.ARRAY, repr=False)
+
+    def merge(self, other: TypeDef) -> Self:
+        assert isinstance(other, ArrayDef)
+        self.items = merge_types(self.items, other.items)
+        return self
 
 
 @dataclass(kw_only=True)
 class OneOfDef(TypeDef):
-    items: list[ArrayDef | LiteralTypeDef | MapDef | ObjectDef | TaggedUnionDef]
+    items: list[TypeDef]
     type: TypeEnum = field(init=False, default=TypeEnum.ONE_OF, repr=False)
 
 
 @dataclass(kw_only=True)
 class NeverDef(TypeDef):
     name: str = "__never__"
-    type: Literal[TypeEnum.NEVER] = TypeEnum.NEVER
+    type: TypeEnum = TypeEnum.NEVER
 
 
 def merge_types(a: TypeDef, b: TypeDef) -> TypeDef:
-    if a.name != b.name and not isinstance(a, NeverDef) and not isinstance(b, NeverDef):
+    """Merge two definitions of the same value, keeping a's items first."""
+    if isinstance(a, NeverDef):
+        return b
+    if isinstance(b, NeverDef):
+        return a
+    if a.name != b.name:
         raise TypeError(f"Cannot merge {a.name=} and {b.name=}")
-
-    match (a, b):
-        case [NeverDef(), value] | [value, NeverDef()]:
-            return value
-        case [MaybeStringEnumDef(), MaybeStringEnumDef()]:
-            return a.merge(b)
-        case [LiteralTypeDef(), LiteralTypeDef()]:
-            if a.type == b.type:
-                return LiteralTypeDef(
-                    name=a.name,
-                    type=a.type,
-                )
-            elif {a.type, b.type} == {TypeEnum.INT, TypeEnum.FLOAT}:
-                return LiteralTypeDef(name=a.name, type=TypeEnum.FLOAT)
-            else:
-                return OneOfDef(items=[a, b], name=a.name)
-        case [OneOfDef() as one_of, other] | [
-            other,
-            OneOfDef() as one_of,
-        ] if not isinstance(other, OneOfDef):
-            if isinstance(other, MaybeStringEnumDef):
-                for item in one_of.items:
-                    if isinstance(item, MaybeStringEnumDef):
-                        item.merge(other)
-                        return one_of
-            elif isinstance(other, LiteralTypeDef):
-                for item in one_of.items:
-                    if item == other:
-                        return one_of
-            elif isinstance(other, ObjectDef):
-                for item in one_of.items:
-                    if isinstance(item, ObjectDef):
-                        item.merge(other)
-                        return one_of
-            elif isinstance(other, TaggedUnionDef):
-                for item in one_of.items:
-                    if isinstance(item, TaggedUnionDef):
-                        item.merge(other)
-                        return one_of
-            elif isinstance(other, MapDef):
-                for item in one_of.items:
-                    if isinstance(item, MapDef):
-                        item.merge(other)
-                        return one_of
-            elif isinstance(other, ArrayDef):
-                for item in one_of.items:
-                    if isinstance(item, ArrayDef):
-                        item.items = merge_types(item.items, other.items)
-                        return one_of
-            elif isinstance(other, TypeDef):  # pyright: ignore [reportUnnecessaryIsInstance]
-                raise NotImplementedError()
-            else:
-                assert_never(other)
-
-            return OneOfDef(items=[*one_of.items, other], name=one_of.name)
-        case [ArrayDef(), ArrayDef()]:
-            return ArrayDef(
-                name=a.name,
-                items=merge_types(a.items, b.items),
-            )
-        case [ObjectDef(), ObjectDef()]:
-            return a.merge(b)
-        case [TaggedUnionDef(), TaggedUnionDef()]:
-            return a.merge(b)
-        case [MapDef(), MapDef()]:
-            return a.merge(b)
-        case [OneOfDef(), OneOfDef()]:
-            result = a
-            for item in b.items:
-                result = merge_types(result, item)
-            return result
-        case [
-            (ArrayDef() | LiteralTypeDef() | MapDef() | ObjectDef() | TaggedUnionDef()),
-            (ArrayDef() | LiteralTypeDef() | MapDef() | ObjectDef() | TaggedUnionDef()),
-        ]:
-            return OneOfDef(items=[a, b], name=a.name)
-        case _:
-            raise TypeError(f'Cannot merge "{a.type}" and "{b.type}"')
+    items = list(a.items) if isinstance(a, OneOfDef) else [a]
+    for item in b.items if isinstance(b, OneOfDef) else [b]:
+        for i, existing in enumerate(items):
+            if existing.kind == item.kind:
+                items[i] = existing.merge(item)
+                break
+        else:
+            items.append(item)
+    return items[0] if len(items) == 1 else OneOfDef(name=a.name, items=items)
 
 
 @dataclass(frozen=True)
@@ -276,8 +292,11 @@ class TypeBuilder:
                 return MaybeStringEnumDef(
                     name=name, values=Counter([obj]), options=self.options
                 )
-            case int() | float() | bool() | None:
-                return LiteralTypeDef.from_type(type(obj), name)
+            case bool() | None:
+                type_ = TypeEnum.BOOL if obj is not None else TypeEnum.NONE
+                return LiteralTypeDef(name=name, type=type_)
+            case int() | float():
+                return NumberDef.of(obj, name, self.options)
             case dict():
                 return self._build_object(cast(dict[str, object], obj), name)
             case list():
@@ -302,10 +321,14 @@ class TypeBuilder:
             )
             obj_def = MapDef(name=path, keys=keys if obj else None, values=values)
         else:
+            tags = tag_keys(path)
             obj_def = ObjectDef(
                 name=path,
                 properties={
-                    key: self.build(value, f"{path}/{key}") for key, value in obj.items()
+                    key: TagDef.of(cast(TagValue, value), f"{path}/{key}")
+                    if key in tags
+                    else self.build(value, f"{path}/{key}")
+                    for key, value in obj.items()
                 },
             )
         if path == name:

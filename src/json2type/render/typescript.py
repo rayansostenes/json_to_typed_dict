@@ -2,7 +2,8 @@ import json
 import re
 from collections.abc import Sequence
 
-from json2type.formats import StringFormat
+from json2type.formats import ALL_FORMATS, Format, NumberFormat, StringFormat
+from json2type.layout import TagValue
 from json2type.model import TypeEnum
 from json2type.render.base import Body, Field, Renderer
 
@@ -17,12 +18,21 @@ PRIMITIVES = {
 }
 
 # JSON carries these as strings; aliases keep the intent visible
-FORMAT_ALIASES = {
+FORMAT_ALIASES: dict[Format, str] = {
     StringFormat.UUID: "Uuid",
     StringFormat.DATETIME: "IsoDateTime",
+    StringFormat.DATE: "IsoDate",
     StringFormat.URL: "Url",
+    StringFormat.EMAIL: "Email",
+    StringFormat.IPV4: "IPv4Address",
+    StringFormat.IPV6: "IPv6Address",
     StringFormat.PATH: "FilePath",
     StringFormat.HASH: "Hash",
+    StringFormat.SEMVER: "SemVer",
+    StringFormat.DURATION: "IsoDuration",
+    StringFormat.NUMERIC: "NumericString",
+    NumberFormat.EPOCH_SECONDS: "EpochSeconds",
+    NumberFormat.EPOCH_MILLIS: "EpochMillis",
 }
 
 # Global types an interface must not shadow
@@ -59,10 +69,10 @@ class TypeScriptRenderer(Renderer):
     def primitive(self, type: TypeEnum) -> str:
         return PRIMITIVES[type]
 
-    def string_literals(self, values: Sequence[str]) -> str:
+    def literals(self, values: Sequence[TagValue]) -> str:
         return " | ".join(map(json.dumps, values))
 
-    def format_type(self, fmt: StringFormat) -> str:
+    def format_type(self, fmt: Format) -> str:
         return FORMAT_ALIASES[fmt]
 
     def map_type(self, keys: str, values: str) -> str:
@@ -89,25 +99,27 @@ class TypeScriptRenderer(Renderer):
         return base
 
     @staticmethod
-    def _field(field: Field) -> str:
+    def _field(field: Field, indent: str) -> str:
         key = field.key if JS_IDENTIFIER.fullmatch(field.key) else json.dumps(field.key)
-        return f"{key}{'' if field.required else '?'}: {field.type};"
+        doc = f"{indent}/** {field.comment} */\n" if field.comment else ""
+        return f"{doc}{indent}{key}{'' if field.required else '?'}: {field.type};"
 
     def declaration(self, name: str, body: Body) -> str:
-        fields = "".join(f"  {self._field(f)}\n" for f in body)
+        fields = "".join(f"{self._field(f, '  ')}\n" for f in body)
         return f"export interface {name} {{\n{fields}}}"
 
     def inline_record(self, body: Body, indent: str) -> str:
-        fields = "".join(f"\n{indent}  {self._field(f)}" for f in body)
+        fields = "".join(f"\n{self._field(f, indent + '  ')}" for f in body)
         return f"{{{fields}\n{indent}}}"
 
-    def module(self, declarations: Sequence[str], root: str) -> str:
+    def module(self, declarations: dict[str, str], root: str) -> str:
         lines = [
-            f"export type {FORMAT_ALIASES[fmt]} = string;"
-            for fmt in StringFormat
+            f"export type {FORMAT_ALIASES[fmt]} = "
+            f"{'number' if isinstance(fmt, NumberFormat) else 'string'};"
+            for fmt in ALL_FORMATS
             if fmt in self.formats
         ]
-        for declaration in declarations:
+        for declaration in declarations.values():
             if lines:
                 lines.append("")
             lines.append(declaration)

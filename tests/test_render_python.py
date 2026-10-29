@@ -3,9 +3,11 @@ from textwrap import dedent
 from json2type import Options, generate
 
 
-def run(records: list[object], options: Options = Options()) -> str:
+def run(
+    records: list[object], options: Options = Options(), comments: bool = False
+) -> str:
     """Generate the source and check that it runs."""
-    source = generate(records, options)
+    source = generate(records, options, comments=comments)
     exec(compile(source, "<generated>", "exec"), {})
     return source
 
@@ -162,3 +164,84 @@ def test_class_names_avoid_typing_names() -> None:
 
 def test_union_puts_none_last() -> None:
     assert "    n: int | Literal['a'] | None\n" in run([{"n": None}, {"n": 1}, {"n": "a"}])
+
+
+def test_new_formats_import_their_types() -> None:
+    records: list[object] = [
+        {"day": "2026-09-01", "ip": "10.0.0.1", "version": "1.2.3", "createdAt": 1761782400}
+    ]
+
+    assert run(records) == code(
+        """
+        import datetime
+        import ipaddress
+        from typing import NewType, TypedDict
+
+        SemVerStr = NewType('SemVerStr', str)
+        EpochSeconds = NewType('EpochSeconds', float)
+
+        class RootDict(TypedDict):
+            day: datetime.date
+            ip: ipaddress.IPv4Address
+            version: SemVerStr
+            createdAt: EpochSeconds
+
+        RootType = RootDict
+        """
+    )
+
+
+def test_int_literals_are_sorted() -> None:
+    assert "    level: Literal[1, 2, 3]\n" in run([{"level": 3 - i % 3} for i in range(30)])
+
+
+def test_untagged_union() -> None:
+    records: list[object] = [
+        {"text": f"t{i}", "lang": "en"} if i % 2 else {"url": f"u{i}", "alt": "a"}
+        for i in range(20)
+    ]
+
+    assert run(records).endswith("RootType = TextDict | UrlDict\n")
+
+
+def test_identical_records_share_a_declaration_across_fields() -> None:
+    point = {"x": 1, "y": 2}
+
+    source = run([{"start": point, "end": point}])
+
+    assert "class StartDict(TypedDict):\n    x: int\n    y: int\n" in source
+    assert "    start: StartDict\n    end: StartDict\n" in source
+
+
+def test_names_are_short_and_singular_for_items() -> None:
+    entry = {"tokens": 1, "cost": 1.5}
+
+    source = run([{"message": {"entries": [entry], "archived": [entry]}}])
+
+    assert "class EntryDict(TypedDict):" in source
+    assert "        'entries': list[EntryDict],\n" in source
+
+
+def test_root_variants_get_the_short_names_first() -> None:
+    # The nested `mode` records would otherwise take ModeDict from the root variant
+    records: list[object] = [
+        {"type": "mode", "on": i}
+        if i % 2
+        else {"type": "user", "mode": {"x": i, "y": i}, "previous": {"x": i, "y": i}}
+        for i in range(20)
+    ]
+
+    source = run(records)
+
+    assert source.endswith("RootType = ModeDict | UserDict\n")
+    assert "    mode: UserModeDict\n    previous: UserModeDict\n" in source
+
+
+def test_comments() -> None:
+    records: list[object] = [{"name": "Ada Lovelace", "age": 36}, {"name": "Alan Turing", "age": 41, "nick": 1}]
+
+    source = run(records, comments=True)
+
+    assert "    name: str  # e.g. \"Ada Lovelace\"\n" in source
+    assert "    age: int  # 36 to 41\n" in source
+    assert "    nick: NotRequired[int]  # in 50%\n" in source
