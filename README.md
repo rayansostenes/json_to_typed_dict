@@ -2,10 +2,27 @@
 
 Converts a stream of json data into TypedDict definitions
 
+## Installation
+
+```bash
+$ uv tool install git+<repo-url>   # or `uv tool install .` from a checkout
+```
+
 ## Usage
 
 ```bash
-$ cat example.jsonl | ./json2type.py
+$ cat example.jsonl | json2type
+```
+
+Use `--target typescript` to generate TypeScript interfaces instead of TypedDicts.
+See `json2type --help` for the inference options. Requires Python 3.14+.
+
+## Development
+
+```bash
+$ uv sync          # create .venv with the dev tools
+$ uv run pytest
+$ uv run pyright
 ```
 
 Running the example above and assuming the following jsonl file:
