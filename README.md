@@ -8,6 +8,9 @@ Converts a stream of json data into TypedDict definitions
 $ uv tool install git+<repo-url>   # or `uv tool install .` from a checkout
 ```
 
+Add the `fast` extra (`'json-to-typed-dict[fast] @ git+<repo-url>'`) to parse
+with orjson.
+
 ## Usage
 
 ```bash
@@ -29,6 +32,9 @@ Targets (`--target`):
   and number ranges.
 - `--explain` prints why each path became a tagged union, an untagged union
   or a map, with the scores of the candidates.
+- `--jobs N` reads big inputs with N processes (default: one per CPU).
+- `--discovery-sample LINES` finds unions and maps in a sample only: faster,
+  but small groups of records may split differently.
 
 See `json2type --help` for the inference options. Requires Python 3.14+.
 

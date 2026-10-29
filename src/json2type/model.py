@@ -3,6 +3,7 @@
 import copy
 import dataclasses
 import enum
+import functools
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -11,6 +12,7 @@ from typing import Self, cast
 from json2type.formats import NumberFormat, StringFormat
 from json2type.layout import Layout, TagValue, tag_keys
 from json2type.options import Options
+from json2type.parallel import Workers
 from json2type.paths import MAP_KEYS_SEGMENT, ROOT, field_name
 
 
@@ -375,9 +377,19 @@ class TypeBuilder:
 
 
 def build_types(
-    records: Iterable[object], layout: Layout, options: Options = Options()
+    records: Iterable[object],
+    layout: Layout,
+    options: Options = Options(),
+    workers: Workers | None = None,
 ) -> TypeDef:
-    """Merge the type of every record into one TypeDef."""
+    """Merge the type of every record into one TypeDef, by parts in `workers`
+    when the records split."""
+    build = functools.partial(build_part, layout=layout, options=options)
+    parts = workers.map(build, records) if workers else None
+    return functools.reduce(merge_types, parts, NeverDef()) if parts else build(records)
+
+
+def build_part(records: Iterable[object], layout: Layout, options: Options) -> TypeDef:
     builder = TypeBuilder(layout, options)
     result: TypeDef = NeverDef()
     for record in records:

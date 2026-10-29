@@ -1,5 +1,8 @@
+import re
 from collections.abc import Collection
 from dataclasses import dataclass, field
+
+WHITESPACE = re.compile(r"\s")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -60,6 +63,4 @@ class Options:
         """Whether a string can appear in a Literal, and so serve as a tag."""
         if len(value) > self.max_literal_length:
             return False
-        return self.literals_can_contain_spaces or not any(
-            char.isspace() for char in value
-        )
+        return self.literals_can_contain_spaces or not WHITESPACE.search(value)

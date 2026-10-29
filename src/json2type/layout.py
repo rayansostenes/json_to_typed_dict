@@ -1,15 +1,17 @@
 """Discovery: decide per object path whether it is a union, a map or a record."""
 
+import functools
 import json
 import math
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from types import NoneType
 from typing import cast
 
 from json2type.formats import StringFormat
 from json2type.options import Options
+from json2type.parallel import Workers
 from json2type.paths import ROOT, VARIANT_SEGMENT, pascal_case
 
 type TagValue = str | int | bool
@@ -20,6 +22,7 @@ TAG_TYPES = (str, int, bool)
 UNTAGGED = "~"
 
 
+@functools.cache
 def looks_like_field(key: str) -> bool:
     return key.removeprefix("$").isidentifier()
 
@@ -140,6 +143,29 @@ class Shape:
         if self.depth < self.options.max_shape_depth:
             self._add_children(obj)
 
+    def merge(self, other: Shape) -> None:
+        """Add the objects `other` saw, as if seen after these."""
+        if self.depth > 0 and (self.has_data_keys or other.has_data_keys):
+            self.has_data_keys = True
+            self.keys.clear()
+            self.kinds.clear()
+            self.children.clear()
+            return
+        self.count += other.count
+        self.keys.update(other.keys)
+        self.has_data_keys = self.has_data_keys or other.has_data_keys
+        for key, kinds in other.kinds.items():
+            self.kinds[key] |= kinds
+        for key, child in other.children.items():
+            if key in self.children:
+                self.children[key].merge(child)
+            else:
+                self.children[key] = child
+        self.varying |= other.varying
+        for key, value in other.scalars.items():
+            if self.scalars.setdefault(key, value) != value:
+                self.varying.add(key)
+
     def _add_scalars(self, obj: dict[str, object]) -> None:
         for key, value in obj.items():
             if isinstance(value, (str, int, float, bool)):
@@ -247,6 +273,49 @@ class ShapeStats:
             variants.setdefault(cast(TagValue, value), Shape(options=self.options)).add(
                 obj
             )
+
+    def merge(self, other: ShapeStats) -> None:
+        """Add the objects `other` saw, as if seen after these."""
+        self.shape.merge(other.shape)
+        self._merge_candidates(other)
+        if self.signatures is None or other.signatures is None:
+            self.signatures = None
+            self.signature_counts.clear()
+            return
+        for signature, ordered in other.signatures.items():
+            self.signatures.setdefault(signature, ordered)
+        self.signature_counts.update(other.signature_counts)
+        if len(self.signatures) > self.options.max_untagged_signatures:
+            self.signatures = None
+            self.signature_counts.clear()
+
+    def _merge_candidates(self, other: ShapeStats) -> None:
+        if other.candidates is None:
+            return
+        if self.candidates is None:
+            self.candidates = other.candidates
+            self.candidate_types = other.candidate_types
+            return
+        for key in list(self.candidates):
+            if (
+                key not in other.candidates
+                or other.candidate_types[key] is not self.candidate_types[key]
+            ):
+                del self.candidates[key]
+                continue
+            variants = self.candidates[key]
+            for value, shape in other.candidates[key].items():
+                if value in variants:
+                    variants[value].merge(shape)
+                else:
+                    variants[value] = shape
+            limit = (
+                self.options.max_literal_values
+                if self.candidate_types[key] is int
+                else self.options.max_variants
+            )
+            if len(variants) > limit and self.candidate_types[key] is not bool:
+                del self.candidates[key]
 
     def _add_signature(self, obj: dict[str, object]) -> None:
         if self.signatures is None:
@@ -427,26 +496,56 @@ class ShapeStats:
 
 
 def collect_stats(
-    records: Iterable[object], layout: Layout, options: Options
+    records: Iterable[object],
+    layout: Layout,
+    options: Options,
+    changed: Collection[str] | None = None,
 ) -> dict[str, ShapeStats]:
+    """Stats per object path; only for paths at or below `changed` if given."""
     stats = defaultdict[str, ShapeStats](lambda: ShapeStats(options=options))
 
-    def walk(obj: object, path: str) -> None:
+    def walk(obj: object, path: str, active: bool) -> None:
         match obj:
             case dict():
                 obj = cast(dict[str, object], obj)
                 path = layout.object_path(obj, path)
-                stats[path].add(obj)
+                active = active or is_at_or_below(path, cast(Collection[str], changed))
+                if active:
+                    stats[path].add(obj)
                 for key, value in obj.items():
-                    walk(value, layout.child_path(path, key))
+                    walk(value, layout.child_path(path, key), active)
             case list():
                 for value in cast(list[object], obj):
-                    walk(value, f"{path}/*")
+                    walk(value, f"{path}/*", active)
             case _:
                 pass
 
     for record in records:
-        walk(record, ROOT)
+        walk(record, ROOT, changed is None)
+    return dict(stats)
+
+
+def collect_all_stats(
+    records: Iterable[object],
+    layout: Layout,
+    options: Options,
+    changed: Collection[str] | None,
+    workers: Workers | None,
+) -> dict[str, ShapeStats]:
+    """collect_stats, by parts in `workers` when the records split."""
+    collect = functools.partial(
+        collect_stats, layout=layout, options=options, changed=changed
+    )
+    parts = workers.map(collect, records) if workers else None
+    if parts is None:
+        return collect(records)
+    stats, *rest = parts
+    for part in rest:
+        for path, s in part.items():
+            if path in stats:
+                stats[path].merge(s)
+            else:
+                stats[path] = s
     return stats
 
 
@@ -454,16 +553,22 @@ def discover_layout(
     records: Iterable[object],
     options: Options = Options(),
     explain: Explain | None = None,
+    workers: Workers | None = None,
 ) -> Layout:
     """Find tags, unions and maps; `records` is read once per pass, so must be
     re-iterable. `explain` receives a line per decision and rejected candidate.
+
+    After the first pass, only paths below the previous pass's decisions are
+    looked at again: the others see the same objects, so decide the same.
     """
     ensure_reiterable(records)
     layout = Layout()
+    changed: list[str] | None = None
     for number in range(1, options.max_discovery_passes + 1):
         found = Layout()
         notes = dict[str, list[str]]()
-        for path, s in collect_stats(records, layout, options).items():
+        stats = collect_all_stats(records, layout, options, changed, workers)
+        for path, s in stats.items():
             if path in layout.maps or path in layout.discriminators or path in layout.unions:
                 continue
             notes[path] = decide(path, s, options, found)
@@ -486,6 +591,7 @@ def discover_layout(
         layout.maps |= found.maps
         layout.discriminators |= found.discriminators
         layout.unions |= found.unions
+        changed = [*found.maps, *found.discriminators, *found.unions]
     return layout
 
 
@@ -516,6 +622,13 @@ def decide(path: str, s: ShapeStats, options: Options, found: Layout) -> list[st
         found.maps.add(path)
         return [f"map: {len(s.shape.keys)} keys > {options.max_typed_dict_keys}", *notes]
     return notes
+
+
+def is_at_or_below(path: str, ancestors: Iterable[str]) -> bool:
+    return any(
+        path == ancestor or path.startswith((f"{ancestor}/", f"{ancestor}["))
+        for ancestor in ancestors
+    )
 
 
 def is_below(path: str, ancestors: Iterable[str]) -> bool:

@@ -16,7 +16,7 @@ def run_cli(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> tuple[str, str]:
-    monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(stdin.encode())))
     assert main(argv) == 0
     captured = capsys.readouterr()
     return captured.out, captured.err
@@ -50,7 +50,7 @@ def test_flags_map_to_options() -> None:
 
 
 def test_defaults() -> None:
-    assert parse_args([]) == Arguments(Options(), Target.PYTHON)
+    assert parse_args(["--jobs", "1"]) == Arguments(Options(), Target.PYTHON)
 
 
 def test_explain_goes_to_stderr(

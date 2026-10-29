@@ -7,6 +7,10 @@ license = "MIT"
 requires-python = ">=3.14"
 dependencies = []
 
+[project.optional-dependencies]
+# Faster JSON parsing
+fast = ["orjson"]
+
 [project.scripts]
 json2type = "json2type.cli:main"
 

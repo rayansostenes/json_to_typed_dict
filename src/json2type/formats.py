@@ -1,10 +1,12 @@
 import enum
+import functools
 import ipaddress
 import re
 from collections.abc import Callable, Iterable
 from typing import Any, NamedTuple
 
 
+@functools.cache
 def key_tokens(key: str) -> tuple[str, ...]:
     """Lowercase words of a key: createdAt, created_at, CREATED-AT -> created, at."""
     spaced = re.sub(r"([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])", r"\1\3 \2\4", key)
@@ -123,12 +125,18 @@ class StringFormat(enum.Enum):
     def matching(cls, values: Iterable[str], key: str | None) -> set[StringFormat]:
         candidates = {fmt for fmt in cls if fmt.accepts_key(key)}
         for value in values:
-            candidates = {fmt for fmt in candidates if fmt.accepts(value)}
+            candidates &= matching_value(value)
         return candidates
 
     @classmethod
     def preferred(cls, formats: set[StringFormat]) -> StringFormat | None:
         return min(formats, key=list(cls).index, default=None)
+
+
+@functools.lru_cache(maxsize=1 << 16)
+def matching_value(value: str) -> frozenset[StringFormat]:
+    """Formats `value` has, whatever its key: values repeat a lot."""
+    return frozenset(fmt for fmt in StringFormat if fmt.accepts(value))
 
 
 class NumberFormat(enum.Enum):
