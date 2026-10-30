@@ -129,4 +129,3 @@ class JsonlFile:
             first * OFFSET_INTERVAL + 1,
             self.sample,
         )
-

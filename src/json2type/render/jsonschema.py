@@ -83,7 +83,7 @@ class JsonSchemaRenderer(Renderer):
         description = f'"description": {dumps(field.comment)}'
         if field.type.startswith("{") and field.type != "{}":
             return f"{{{description}, {field.type[1:]}"
-        return f"{{{description}, \"allOf\": [{field.type}]}}"
+        return f'{{{description}, "allOf": [{field.type}]}}'
 
     def declaration(self, name: str, body: Body) -> str:
         return self.inline_record(body, "")
@@ -91,9 +91,7 @@ class JsonSchemaRenderer(Renderer):
     def inline_record(self, body: Body, indent: str) -> str:
         properties = ", ".join(f"{dumps(f.key)}: {self._property(f)}" for f in body)
         required = dumps([f.key for f in body if f.required])
-        return (
-            f'{{"type": "object", "properties": {{{properties}}}, "required": {required}}}'
-        )
+        return f'{{"type": "object", "properties": {{{properties}}}, "required": {required}}}'
 
     def _root_used_once(self, declarations: dict[str, str], root: str) -> str | None:
         """The root record, unless other records refer to it too."""
@@ -109,9 +107,7 @@ class JsonSchemaRenderer(Renderer):
         if (name := self._root_used_once(declarations, root)) is not None:
             root = declarations.pop(name)
         if declarations:
-            schema["$defs"] = {
-                name: json.loads(text) for name, text in declarations.items()
-            }
+            schema["$defs"] = {name: json.loads(text) for name, text in declarations.items()}
         resolved = json.loads(root)
         schema |= resolved if isinstance(resolved, dict) else {"allOf": [resolved]}
         return json.dumps(schema, indent=2, ensure_ascii=False) + "\n"

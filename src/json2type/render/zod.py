@@ -81,10 +81,7 @@ class ZodRenderer(Renderer):
         return f"{doc}{indent}{key}: {field.type}{optional},"
 
     def declaration(self, name: str, body: Body) -> str:
-        return (
-            f"export const {name} = {self.inline_record(body, '')};\n"
-            f"export type {name} = z.infer<typeof {name}>;"
-        )
+        return f"export const {name} = {self.inline_record(body, '')};\nexport type {name} = z.infer<typeof {name}>;"
 
     def inline_record(self, body: Body, indent: str) -> str:
         fields = "".join(f"\n{self._field(f, indent + '  ')}" for f in body)

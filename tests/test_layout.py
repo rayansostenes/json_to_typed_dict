@@ -22,8 +22,7 @@ def test_many_event_types_whose_payloads_pool_into_a_wide_object() -> None:
     # 40 event types with 3 payload keys each: 120 keys once pooled, above the
     # TypedDict key limit, though no single event type comes close
     records = [
-        {"event_type": f"event_{i % 40}", "payload": {f"e{i % 40}_{k}": k for k in range(3)}}
-        for i in range(400)
+        {"event_type": f"event_{i % 40}", "payload": {f"e{i % 40}_{k}": k for k in range(3)}} for i in range(400)
     ]
 
     assert discover_layout(records) == Layout(discriminators={"$": "event_type"})
@@ -46,9 +45,7 @@ def test_nested_tags_split_variants_again() -> None:
         count=90,
     )
 
-    assert discover_layout(records) == Layout(
-        discriminators={"$": "type", "$[type=Queue]": "operation"}
-    )
+    assert discover_layout(records) == Layout(discriminators={"$": "type", "$[type=Queue]": "operation"})
 
 
 @pytest.mark.parametrize(
@@ -96,10 +93,7 @@ def test_max_variants() -> None:
     ],
 )
 def test_non_string_tags(first: object, second: object, tag: str) -> None:
-    records = [
-        {tag: first, "members": [i]} if i % 2 else {tag: second, "user": i}
-        for i in range(40)
-    ]
+    records = [{tag: first, "members": [i]} if i % 2 else {tag: second, "user": i} for i in range(40)]
 
     assert discover_layout(records) == Layout(discriminators={"$": tag})
 
@@ -113,9 +107,7 @@ def test_non_string_tags(first: object, second: object, tag: str) -> None:
 )
 def test_ints_that_are_not_codes_are_not_tags(values: list[int]) -> None:
     count = 40 if values[1] > 2 else 12
-    records = [
-        {"n": values[i % 2], "a" if i % 2 else "b": i} for i in range(count)
-    ]
+    records = [{"n": values[i % 2], "a" if i % 2 else "b": i} for i in range(count)]
 
     assert discover_layout(records).discriminators == {}
 
@@ -173,9 +165,7 @@ def test_explain() -> None:
     discover_layout(records, explain=lines.append)
 
     assert lines[:2] == ["pass 1 $", "  tag type"]
-    assert lines[2] == (
-        "  tag type (2 variants): disorder 120 -> 0 (100% explained), cost 138 -> 20"
-    )
+    assert lines[2] == ("  tag type (2 variants): disorder 120 -> 0 (100% explained), cost 138 -> 20")
 
 
 def test_min_samples_per_variant() -> None:
@@ -188,8 +178,7 @@ def test_min_samples_per_variant() -> None:
 def test_min_split_gain() -> None:
     # The tag explains `a`/`b` but not `noise`: two thirds of the disorder
     records = [
-        {"kind": "a" if i % 2 else "b", ("a" if i % 2 else "b"): 1}
-        | ({"noise": 1} if i % 4 < 2 else {})
+        {"kind": "a" if i % 2 else "b", ("a" if i % 2 else "b"): 1} | ({"noise": 1} if i % 4 < 2 else {})
         for i in range(80)
     ]
 
@@ -226,21 +215,16 @@ STATES = ["AK", "AL", "AZ", "CA", "CO", "NY", "OH", "TX", "UT", "WA"]
 
 
 def test_keys_alike_with_values_alike_make_a_map() -> None:
-    records = [
-        {"approvals": {state: "2024-01-02" for state in STATES[i % 3 :]}} for i in range(9)
-    ]
+    records = [{"approvals": {state: "2024-01-02" for state in STATES[i % 3 :]}} for i in range(9)]
 
     assert discover_layout(records) == Layout(maps={"$/approvals"})
-
-
-FIELDS = ["id", "count", "total", "limit", "offset", "size", "page", "rank", "score"]
 
 
 @pytest.mark.parametrize(
     "fields",
     [
         {state: i if i % 2 else "s" for i, state in enumerate(STATES)},
-        {key: 1 for key in FIELDS},
+        {key: 1 for key in ["id", "count", "total", "limit", "offset", "size", "page", "rank", "score", "level"]},
         {state: 1 for state in STATES[:7]},
     ],
     ids=["mixed values", "keys unlike", "few keys"],
@@ -252,10 +236,7 @@ def test_records_stay_records(fields: dict[str, object]) -> None:
 def test_map_like_children_do_not_split_their_parent() -> None:
     # Which states an item has must not look like disorder a tag could explain
     records = [
-        {
-            "kind": "a" if i % 2 else "b",
-            "approvals": {s: "2024-01-02" for s in STATES[: 2 + i % 2 * 8]},
-        }
+        {"kind": "a" if i % 2 else "b", "approvals": {s: "2024-01-02" for s in STATES[: 2 + i % 2 * 8]}}
         for i in range(40)
     ]
 
@@ -277,20 +258,13 @@ def test_decisions_below_a_new_map_are_dropped() -> None:
         for _ in range(3)
     ]
 
-    assert discover_layout(records) == Layout(
-        discriminators={"$/byId/*": "type"}, maps={"$/byId"}
-    )
+    assert discover_layout(records) == Layout(discriminators={"$/byId/*": "type"}, maps={"$/byId"})
 
 
 def test_tags_are_found_inside_map_values() -> None:
-    records = [
-        {"byId": {UUIDS[0]: {"type": "a", "x": i}, UUIDS[1]: {"type": "b", "y": i}}}
-        for i in range(30)
-    ]
+    records = [{"byId": {UUIDS[0]: {"type": "a", "x": i}, UUIDS[1]: {"type": "b", "y": i}}} for i in range(30)]
 
-    assert discover_layout(records) == Layout(
-        discriminators={"$/byId/*": "type"}, maps={"$/byId"}
-    )
+    assert discover_layout(records) == Layout(discriminators={"$/byId/*": "type"}, maps={"$/byId"})
 
 
 def test_rejects_iterators() -> None:

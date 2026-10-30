@@ -114,8 +114,7 @@ class TypeScriptRenderer(Renderer):
 
     def module(self, declarations: dict[str, str], root: str) -> str:
         lines = [
-            f"export type {FORMAT_ALIASES[fmt]} = "
-            f"{'number' if isinstance(fmt, NumberFormat) else 'string'};"
+            f"export type {FORMAT_ALIASES[fmt]} = {'number' if isinstance(fmt, NumberFormat) else 'string'};"
             for fmt in ALL_FORMATS
             if fmt in self.formats
         ]

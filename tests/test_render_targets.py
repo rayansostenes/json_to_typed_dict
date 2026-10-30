@@ -113,10 +113,7 @@ def code(text: str) -> str:
 
 
 CHAT: list[object] = [
-    {"type": "chat", "text": f"t{i}", "from": "x"}
-    if i % 2
-    else {"type": "embed", "vector": [i]}
-    for i in range(20)
+    {"type": "chat", "text": f"t{i}", "from": "x"} if i % 2 else {"type": "embed", "vector": [i]} for i in range(20)
 ]
 
 

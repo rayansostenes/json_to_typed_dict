@@ -154,11 +154,7 @@ class NumberDef(TypeDef):
         self.maximum = max(self.maximum, other.maximum)
         self.formats &= other.formats
         self.values.update(other.values)
-        self.is_open = (
-            self.is_open
-            or other.is_open
-            or len(self.values) > self.options.max_literal_values
-        )
+        self.is_open = self.is_open or other.is_open or len(self.values) > self.options.max_literal_values
         if self.is_open:
             self.values.clear()
         return self
@@ -184,9 +180,7 @@ class ObjectDef(TypeDef):
     properties: dict[str, TypeDef]
     type: TypeEnum = field(init=False, default=TypeEnum.OBJECT, repr=False)
     count: int = field(default=1, repr=False, init=False)
-    keys_statistic: Counter[str] = field(
-        default_factory=Counter[str], repr=False, init=False
-    )
+    keys_statistic: Counter[str] = field(default_factory=Counter[str], repr=False, init=False)
 
     def __post_init__(self) -> None:
         self.keys_statistic.update(self.properties.keys())
@@ -234,9 +228,7 @@ class TaggedUnionDef(TypeDef):
         assert isinstance(other, TaggedUnionDef)
         for path, variant in other.variants.items():
             if path in self.variants:
-                variant = cast(
-                    MapDef | ObjectDef, merge_types(self.variants[path], variant)
-                )
+                variant = cast(MapDef | ObjectDef, merge_types(self.variants[path], variant))
             self.variants[path] = variant
         return self
 
@@ -329,9 +321,7 @@ class TypeBuilder:
     def build(self, obj: object, name: str = ROOT) -> TypeDef:
         match obj:
             case str():
-                return MaybeStringEnumDef(
-                    name=name, values=Counter([obj]), options=self.options
-                )
+                return MaybeStringEnumDef(name=name, values=Counter([obj]), options=self.options)
             case bool() | None:
                 type_ = TypeEnum.BOOL if obj is not None else TypeEnum.NONE
                 return LiteralTypeDef(name=name, type=type_)

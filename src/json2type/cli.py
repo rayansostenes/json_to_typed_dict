@@ -42,8 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=0,
         metavar="LINES",
-        help="find unions and maps in this many lines, evenly spread (0: all); "
-        "types are still built from every line",
+        help="find unions and maps in this many lines, evenly spread (0: all); types are still built from every line",
     )
     parser.add_argument(
         "--jobs",
@@ -86,11 +85,7 @@ class Arguments:
 def parse_args(argv: list[str] | None = None) -> Arguments:
     parser = build_parser()
     args = vars(parser.parse_args(argv))
-    extra = {
-        field.name: args.pop(field.name)
-        for field in dataclasses.fields(Arguments)
-        if field.name != "options"
-    }
+    extra = {field.name: args.pop(field.name) for field in dataclasses.fields(Arguments) if field.name != "options"}
     try:
         return Arguments(Options(**args), **extra)
     except ValueError as error:

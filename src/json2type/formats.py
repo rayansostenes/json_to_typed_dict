@@ -14,10 +14,7 @@ def key_tokens(key: str) -> tuple[str, ...]:
 
 
 def is_hash_key(tokens: tuple[str, ...]) -> bool:
-    return any(
-        token in {"hash", "digest", "checksum", "md5"} or re.fullmatch(r"sha\d*", token)
-        for token in tokens
-    )
+    return any(token in {"hash", "digest", "checksum", "md5"} or re.fullmatch(r"sha\d*", token) for token in tokens)
 
 
 def is_time_key(tokens: tuple[str, ...]) -> bool:
@@ -68,13 +65,13 @@ class StringFormat(enum.Enum):
     EMAIL = Spec(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", "EmailStr", re.IGNORECASE)
     IPV4 = Spec(r"[\d.]{7,15}", "ipaddress.IPv4Address", check=is_ip_address(4))
     IPV6 = Spec(
-        r"[0-9a-f:.]*:[0-9a-f:.]*", "ipaddress.IPv6Address", re.IGNORECASE,
+        r"[0-9a-f:.]*:[0-9a-f:.]*",
+        "ipaddress.IPv6Address",
+        re.IGNORECASE,
         check=is_ip_address(6),
     )
     # Absolute or explicitly relative POSIX paths within NAME_MAX and PATH_MAX
-    PATH = Spec(
-        r"(?=[^\n]{1,4096}\Z)(~|\.{1,2})?(/|(/[^/\0\n]{1,255})+/?)", "pathlib.Path"
-    )
+    PATH = Spec(r"(?=[^\n]{1,4096}\Z)(~|\.{1,2})?(/|(/[^/\0\n]{1,255})+/?)", "pathlib.Path")
     # Hex digests (MD5, SHA-1, SHA-256, SHA-512) in a field named like one
     HASH = Spec(
         r"[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64}|[0-9a-f]{128}",
@@ -82,9 +79,7 @@ class StringFormat(enum.Enum):
         re.IGNORECASE,
         key_check=is_hash_key,
     )
-    SEMVER = Spec(
-        r"v?\d+\.\d+\.\d+(-[0-9a-z.-]+)?(\+[0-9a-z.-]+)?", "SemVerStr", re.IGNORECASE
-    )
+    SEMVER = Spec(r"v?\d+\.\d+\.\d+(-[0-9a-z.-]+)?(\+[0-9a-z.-]+)?", "SemVerStr", re.IGNORECASE)
     # ISO 8601 durations such as P3D or PT1H30M
     DURATION = Spec(
         r"P(?=.)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?",
@@ -104,14 +99,10 @@ class StringFormat(enum.Enum):
         return "str"
 
     def accepts_key(self, key: str | None) -> bool:
-        return self.key_check is None or (
-            key is not None and self.key_check(key_tokens(key))
-        )
+        return self.key_check is None or (key is not None and self.key_check(key_tokens(key)))
 
     def accepts(self, value: str) -> bool:
-        return bool(self.regex.fullmatch(value)) and (
-            self.check is None or self.check(value)
-        )
+        return bool(self.regex.fullmatch(value)) and (self.check is None or self.check(value))
 
     @property
     def module(self) -> str | None:

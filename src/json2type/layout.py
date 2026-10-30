@@ -68,15 +68,11 @@ class Layout:
     # Object paths whose keys are data (ids, names...) rather than fields
     maps: set[str] = field(default_factory=set[str])
     # Object path -> variant label -> keys, for objects told apart by their keys
-    unions: dict[str, dict[str, frozenset[str]]] = field(
-        default_factory=dict[str, dict[str, frozenset[str]]]
-    )
+    unions: dict[str, dict[str, frozenset[str]]] = field(default_factory=dict[str, dict[str, frozenset[str]]])
 
     def object_path(self, obj: dict[str, object], path: str) -> str:
         while True:
-            if (key := self.discriminators.get(path)) and type(
-                value := obj.get(key)
-            ) in TAG_TYPES:
+            if (key := self.discriminators.get(path)) and type(value := obj.get(key)) in TAG_TYPES:
                 path += tag_segment(key, cast(TagValue, value))
             elif variants := self.unions.get(path):
                 path += f"[{UNTAGGED}={closest(obj, variants)}]"
@@ -119,9 +115,7 @@ class Shape:
     options: Options = field(repr=False)
     count: int = 0
     keys: Counter[str] = field(default_factory=Counter[str])
-    kinds: defaultdict[str, set[str]] = field(
-        default_factory=lambda: defaultdict[str, set[str]](set)
-    )
+    kinds: defaultdict[str, set[str]] = field(default_factory=lambda: defaultdict[str, set[str]](set))
     # Keys that are not identifiers: a map, whose keys say nothing about the shape
     has_data_keys: bool = False
     depth: int = 0
@@ -183,10 +177,7 @@ class Shape:
         if len(patterns) > 1 or len(kinds) > 1:
             return None
         present = sum(self.keys.values()) / (len(self.keys) * self.count)
-        return (
-            f"{len(self.keys)} keys like {patterns.pop()!r}, all {kinds.pop()}, "
-            f"{present:.0%} present"
-        )
+        return f"{len(self.keys)} keys like {patterns.pop()!r}, all {kinds.pop()}, {present:.0%} present"
 
     def _add_scalars(self, obj: dict[str, object]) -> None:
         for key, value in obj.items():
@@ -222,20 +213,13 @@ class Shape:
         return (
             child
             for child in self.children.values()
-            if not child.has_data_keys
-            and not child.uniform_keys(self.options.min_uniform_map_keys)
+            if not child.has_data_keys and not child.uniform_keys(self.options.min_uniform_map_keys)
         )
 
     def data_cost(self) -> float:
         """Disorder of the shape: optional keys and keys with mixed value kinds."""
-        mixed = sum(
-            present for key, present in self.keys.items() if len(self.kinds[key]) > 1
-        )
-        return (
-            presence_cost(self.keys, self.count)
-            + mixed
-            + sum(child.data_cost() for child in self._shape_children())
-        )
+        mixed = sum(present for key, present in self.keys.items() if len(self.kinds[key]) > 1)
+        return presence_cost(self.keys, self.count) + mixed + sum(child.data_cost() for child in self._shape_children())
 
     def model_cost(self) -> float:
         own = keys_cost(self.keys, self.count)
@@ -257,8 +241,7 @@ class Split:
         return (
             f"{self.name} ({self.variants} variants): disorder "
             f"{baseline.data_cost:.0f} -> {self.data_cost:.0f} ({gain:.0%} explained), "
-            f"cost {baseline.cost:.0f} -> {self.cost:.0f}"
-            + (f"; rejected: {self.rejection}" if self.rejection else "")
+            f"cost {baseline.cost:.0f} -> {self.cost:.0f}" + (f"; rejected: {self.rejection}" if self.rejection else "")
         )
 
 
@@ -275,9 +258,7 @@ class ShapeStats:
     signatures: dict[frozenset[str], tuple[str, ...]] | None = field(
         default_factory=dict[frozenset[str], tuple[str, ...]]
     )
-    signature_counts: Counter[frozenset[str]] = field(
-        default_factory=Counter[frozenset[str]]
-    )
+    signature_counts: Counter[frozenset[str]] = field(default_factory=Counter[frozenset[str]])
 
     def __post_init__(self) -> None:
         self.shape = Shape(options=self.options)
@@ -292,14 +273,11 @@ class ShapeStats:
             value = obj.get(key)
             variants = self.candidates[key]
             if type(value) is not self.candidate_types[key] or (
-                value not in variants
-                and not self._is_tag_value(key, cast(TagValue, value), variants)
+                value not in variants and not self._is_tag_value(key, cast(TagValue, value), variants)
             ):
                 del self.candidates[key]
                 continue
-            variants.setdefault(cast(TagValue, value), Shape(options=self.options)).add(
-                obj
-            )
+            variants.setdefault(cast(TagValue, value), Shape(options=self.options)).add(obj)
 
     def merge(self, other: ShapeStats) -> None:
         """Add the objects `other` saw, as if seen after these."""
@@ -324,10 +302,7 @@ class ShapeStats:
             self.candidate_types = other.candidate_types
             return
         for key in list(self.candidates):
-            if (
-                key not in other.candidates
-                or other.candidate_types[key] is not self.candidate_types[key]
-            ):
+            if key not in other.candidates or other.candidate_types[key] is not self.candidate_types[key]:
                 del self.candidates[key]
                 continue
             variants = self.candidates[key]
@@ -336,11 +311,7 @@ class ShapeStats:
                     variants[value].merge(shape)
                 else:
                     variants[value] = shape
-            limit = (
-                self.options.max_literal_values
-                if self.candidate_types[key] is int
-                else self.options.max_variants
-            )
+            limit = self.options.max_literal_values if self.candidate_types[key] is int else self.options.max_variants
             if len(variants) > limit and self.candidate_types[key] is not bool:
                 del self.candidates[key]
 
@@ -356,9 +327,7 @@ class ShapeStats:
             self.signatures[signature] = tuple(obj)
         self.signature_counts[signature] += 1
 
-    def _is_tag_value(
-        self, key: str, value: TagValue, variants: dict[TagValue, Shape]
-    ) -> bool:
+    def _is_tag_value(self, key: str, value: TagValue, variants: dict[TagValue, Shape]) -> bool:
         # Values identifying things rather than kinds of things are not tags:
         # formatted ones (ids, dates, paths...) and ones without letters (zip
         # codes, numbers, dates in other formats). Ints are counted below, like
@@ -405,9 +374,7 @@ class ShapeStats:
             splits.append(Split(f"tag {key}", len(variants), data_cost, cost, rejection))
         return splits
 
-    def _rejection(
-        self, baseline: Split, data_cost: float, cost: float, min_count: int
-    ) -> str | None:
+    def _rejection(self, baseline: Split, data_cost: float, cost: float, min_count: int) -> str | None:
         if self.shape.count < min_count:
             return f"{self.shape.count} objects < {min_count}"
         if data_cost >= baseline.data_cost * (1 - self.options.min_split_gain):
@@ -416,17 +383,13 @@ class ShapeStats:
             return "costs more than it saves"
         return None
 
-    def _tag_rejection(
-        self, key: str, variants: dict[TagValue, Shape], data_cost: float
-    ) -> str | None:
+    def _tag_rejection(self, key: str, variants: dict[TagValue, Shape], data_cost: float) -> str | None:
         """Reject tags naming things whose nested objects differ, like tool
         definitions: each name repeats one object, and explains mostly nested
         disorder rather than the object's own keys.
         """
         own_baseline = self.baseline(own_keys=True).data_cost
-        own_gain = own_baseline - self._own_costs(
-            [(shape.keys, shape.count) for shape in variants.values()]
-        )[0]
+        own_gain = own_baseline - self._own_costs([(shape.keys, shape.count) for shape in variants.values()])[0]
         if own_gain >= (self.baseline().data_cost - data_cost) / 2:
             return None
         copies = sum(shape.is_copy_of_one_object(key) for shape in variants.values())
@@ -467,18 +430,14 @@ class ShapeStats:
             return None, None
         labels = dict[str, frozenset[str]]()
         for keys, _, _ in clusters:
-            others = frozenset[str]().union(
-                *(other for other, _, _ in clusters if other is not keys)
-            )
+            others = frozenset[str]().union(*(other for other, _, _ in clusters if other is not keys))
             label = next((key for key in keys if key not in others), None)
             if label is None:
                 return None, None
             labels[pascal_case(label)] = frozenset(keys)
         baseline = self.baseline(own_keys=True)
         data_cost, cost = self._own_costs([(c, n) for _, c, n in clusters])
-        rejection = self._rejection(
-            baseline, data_cost, cost, self._min_count(None, len(clusters))
-        )
+        rejection = self._rejection(baseline, data_cost, cost, self._min_count(None, len(clusters)))
         split = Split(
             f"untagged union {', '.join(labels)}",
             len(clusters),
@@ -560,9 +519,7 @@ def collect_all_stats(
     workers: Workers | None,
 ) -> dict[str, ShapeStats]:
     """collect_stats, by parts in `workers` when the records split."""
-    collect = functools.partial(
-        collect_stats, layout=layout, options=options, changed=changed
-    )
+    collect = functools.partial(collect_stats, layout=layout, options=options, changed=changed)
     parts = workers.map(collect, records) if workers else None
     if parts is None:
         return collect(records)
@@ -603,9 +560,7 @@ def discover_layout(
         # Paths below a new map are gone: its values are pooled under `/*`
         splits = [*found.discriminators, *found.unions, *found.maps]
         found.maps = {p for p in found.maps if not is_below(p, splits)}
-        found.discriminators = {
-            p: k for p, k in found.discriminators.items() if not is_below(p, splits)
-        }
+        found.discriminators = {p: k for p, k in found.discriminators.items() if not is_below(p, splits)}
         found.unions = {p: u for p, u in found.unions.items() if not is_below(p, splits)}
         if explain:
             for path, lines in notes.items():
@@ -630,10 +585,7 @@ def decide(path: str, s: ShapeStats, options: Options, found: Layout) -> list[st
     baseline, own_baseline = s.baseline(), s.baseline(own_keys=True)
     notes = [split.describe(baseline) for split in s.tag_splits()]
     if not s.best(s.tag_splits()):
-        notes += [
-            f"{split.describe(own_baseline)} (own keys)"
-            for split in s.tag_splits(own_keys=True)
-        ]
+        notes += [f"{split.describe(own_baseline)} (own keys)" for split in s.tag_splits(own_keys=True)]
     if key := s.discriminator():
         found.discriminators[path] = key
         return [f"tag {key}", *notes]
@@ -655,14 +607,8 @@ def decide(path: str, s: ShapeStats, options: Options, found: Layout) -> list[st
 
 
 def is_at_or_below(path: str, ancestors: Iterable[str]) -> bool:
-    return any(
-        path == ancestor or path.startswith((f"{ancestor}/", f"{ancestor}["))
-        for ancestor in ancestors
-    )
+    return any(path == ancestor or path.startswith((f"{ancestor}/", f"{ancestor}[")) for ancestor in ancestors)
 
 
 def is_below(path: str, ancestors: Iterable[str]) -> bool:
-    return any(
-        path != ancestor and path.startswith((f"{ancestor}/", f"{ancestor}["))
-        for ancestor in ancestors
-    )
+    return any(path != ancestor and path.startswith((f"{ancestor}/", f"{ancestor}[")) for ancestor in ancestors)

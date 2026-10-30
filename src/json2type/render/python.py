@@ -84,9 +84,7 @@ class PythonModuleRenderer(Renderer):
 
     def module(self, declarations: dict[str, str], root: str) -> str:
         lines = [*self._imports(), ""]
-        lines += [
-            fmt.declaration for fmt in ALL_FORMATS if fmt in self.formats and not fmt.module
-        ]
+        lines += [fmt.declaration for fmt in ALL_FORMATS if fmt in self.formats and not fmt.module]
         for declaration in declarations.values():
             lines += ["", declaration]
         lines += ["", f"RootType = {root}"]
@@ -97,10 +95,7 @@ class PythonModuleRenderer(Renderer):
         typing_names = set(self.typing_names)
         if any(not fmt.module for fmt in formats):
             typing_names.add("NewType")
-        lines = [
-            f"import {module}"
-            for module in sorted({fmt.module for fmt in formats if fmt.module})
-        ]
+        lines = [f"import {module}" for module in sorted({fmt.module for fmt in formats if fmt.module})]
         if typing_names:
             lines.append(f"from typing import {', '.join(sorted(typing_names))}")
         return lines + sorted(self.import_lines)
@@ -121,24 +116,15 @@ class TypedDictRenderer(PythonModuleRenderer):
         typed_dict = self._typing("TypedDict")
         if all(f.key.isidentifier() and not keyword.iskeyword(f.key) for f in body):
             lines = [f"class {name}({typed_dict}):"]
-            lines.extend(
-                f"    {f.key}: {self._field_type(f)}{self._trailing_comment(f)}"
-                for f in body
-            )
+            lines.extend(f"    {f.key}: {self._field_type(f)}{self._trailing_comment(f)}" for f in body)
         else:
             lines = [f"{name} = {typed_dict}({name!r}, {{"]
-            lines.extend(
-                f"    {f.key!r}: {self._field_type(f)},{self._trailing_comment(f)}"
-                for f in body
-            )
+            lines.extend(f"    {f.key!r}: {self._field_type(f)},{self._trailing_comment(f)}" for f in body)
             lines.append("})")
         return "\n".join(lines)
 
     def inline_record(self, body: Body, indent: str) -> str:
-        fields = "".join(
-            f"\n{indent}    {f.key!r}: {self._field_type(f)},{self._trailing_comment(f)}"
-            for f in body
-        )
+        fields = "".join(f"\n{indent}    {f.key!r}: {self._field_type(f)},{self._trailing_comment(f)}" for f in body)
         return f"{self._typing('TypedDict')}[{{{fields}\n{indent}}}]"
 
     def _imports(self) -> list[str]:
@@ -179,9 +165,7 @@ class ClassRenderer(PythonModuleRenderer):
         lines = [f"class {name}({self.base_class(body)}):"]
         for f, attribute in zip(fields, attribute_names(tuple(fields), self._taken())):
             renamed = attribute != f.key
-            lines.append(
-                f"    {attribute}: {self.field_line(f, renamed)}{self._trailing_comment(f)}"
-            )
+            lines.append(f"    {attribute}: {self.field_line(f, renamed)}{self._trailing_comment(f)}")
         return "\n".join(lines if fields else [*lines, "    pass"])
 
     def _taken(self) -> frozenset[str]:
@@ -206,8 +190,18 @@ class ClassRenderer(PythonModuleRenderer):
 
 PYDANTIC_ATTRIBUTES = frozenset(
     {
-        "construct", "copy", "dict", "from_orm", "json", "parse_file", "parse_obj",
-        "parse_raw", "schema", "schema_json", "update_forward_refs", "validate",
+        "construct",
+        "copy",
+        "dict",
+        "from_orm",
+        "json",
+        "parse_file",
+        "parse_obj",
+        "parse_raw",
+        "schema",
+        "schema_json",
+        "update_forward_refs",
+        "validate",
     }
 )
 

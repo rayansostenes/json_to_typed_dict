@@ -3,9 +3,7 @@ from textwrap import dedent
 from json2type import Options, generate
 
 
-def run(
-    records: list[object], options: Options = Options(), comments: bool = False
-) -> str:
+def run(records: list[object], options: Options = Options(), comments: bool = False) -> str:
     """Generate the source and check that it runs."""
     source = generate(records, options, comments=comments)
     exec(compile(source, "<generated>", "exec"), {})
@@ -65,9 +63,7 @@ def test_literal_options() -> None:
     records: list[object] = [{"title": "Hello world"}]
 
     assert "title: str\n" in run(records)
-    assert "title: Literal['Hello world']\n" in run(
-        records, Options(literals_can_contain_spaces=True)
-    )
+    assert "title: Literal['Hello world']\n" in run(records, Options(literals_can_contain_spaces=True))
 
 
 def test_typed_dict_used_once_is_inlined() -> None:
@@ -152,8 +148,7 @@ def test_keys_that_are_not_identifiers_use_functional_syntax() -> None:
 def test_class_names_avoid_typing_names() -> None:
     # A `typed` field shared by two variants would be named TypedDict
     records: list[object] = [
-        {"type": "a" if i % 2 else "b", "a" if i % 2 else "b": i, "typed": {"n": i}}
-        for i in range(40)
+        {"type": "a" if i % 2 else "b", "a" if i % 2 else "b": i, "typed": {"n": i}} for i in range(40)
     ]
 
     source = run(records)
@@ -167,9 +162,7 @@ def test_union_puts_none_last() -> None:
 
 
 def test_new_formats_import_their_types() -> None:
-    records: list[object] = [
-        {"day": "2026-09-01", "ip": "10.0.0.1", "version": "1.2.3", "createdAt": 1761782400}
-    ]
+    records: list[object] = [{"day": "2026-09-01", "ip": "10.0.0.1", "version": "1.2.3", "createdAt": 1761782400}]
 
     assert run(records) == code(
         """
@@ -197,8 +190,7 @@ def test_int_literals_are_sorted() -> None:
 
 def test_untagged_union() -> None:
     records: list[object] = [
-        {"text": f"t{i}", "lang": "en"} if i % 2 else {"url": f"u{i}", "alt": "a"}
-        for i in range(20)
+        {"text": f"t{i}", "lang": "en"} if i % 2 else {"url": f"u{i}", "alt": "a"} for i in range(20)
     ]
 
     assert run(records).endswith("RootType = TextDict | UrlDict\n")
@@ -225,9 +217,7 @@ def test_names_are_short_and_singular_for_items() -> None:
 def test_root_variants_get_the_short_names_first() -> None:
     # The nested `mode` records would otherwise take ModeDict from the root variant
     records: list[object] = [
-        {"type": "mode", "on": i}
-        if i % 2
-        else {"type": "user", "mode": {"x": i, "y": i}, "previous": {"x": i, "y": i}}
+        {"type": "mode", "on": i} if i % 2 else {"type": "user", "mode": {"x": i, "y": i}, "previous": {"x": i, "y": i}}
         for i in range(20)
     ]
 
@@ -242,6 +232,6 @@ def test_comments() -> None:
 
     source = run(records, comments=True)
 
-    assert "    name: str  # e.g. \"Ada Lovelace\"\n" in source
+    assert '    name: str  # e.g. "Ada Lovelace"\n' in source
     assert "    age: int  # 36 to 41\n" in source
     assert "    nick: NotRequired[int]  # in 50%\n" in source

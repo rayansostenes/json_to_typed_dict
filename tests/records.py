@@ -22,7 +22,5 @@ def events(count: int = 90) -> list[dict[str, object]]:
     ]
 
 
-def alternating(
-    *shapes: Mapping[str, object], count: int = 60
-) -> list[Mapping[str, object]]:
+def alternating(*shapes: Mapping[str, object], count: int = 60) -> list[Mapping[str, object]]:
     return [shapes[i % len(shapes)] for i in range(count)]

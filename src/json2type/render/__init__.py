@@ -27,7 +27,5 @@ RENDERERS: dict[Target, type[Renderer]] = {
 }
 
 
-def render(
-    type_def: TypeDef, target: Target = Target.PYTHON, comments: bool = False
-) -> str:
+def render(type_def: TypeDef, target: Target = Target.PYTHON, comments: bool = False) -> str:
     return RENDERERS[target](comments).render(type_def)

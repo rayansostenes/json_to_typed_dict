@@ -23,15 +23,20 @@ module-name = "json2type"
 
 [dependency-groups]
 dev = [
-    "black",
     "jsonschema>=4.26.0",
     "msgspec>=0.22.0",
     "pydantic>=2.14.2",
     "pyright",
     "pytest",
+    "ruff",
     # Generated types use PEP 764 inline TypedDicts, not in stdlib typing yet
     "typing-extensions",
 ]
+
+[tool.ruff]
+line-length = 120
+# Generated output samples keep the quotes json2type emits
+extend-exclude = ["tests/test_data", "*.md"]
 
 [tool.pyright]
 pythonVersion = "3.14"

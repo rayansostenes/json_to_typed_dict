@@ -52,9 +52,7 @@ def test_string_formats_become_aliases() -> None:
 
 
 def test_inline_records_maps_and_arrays() -> None:
-    records: list[object] = [
-        {"user": {"name": "a"}, "byId": {UUIDS[0]: [1]}, "tags": ["a", "b"], "none": []}
-    ]
+    records: list[object] = [{"user": {"name": "a"}, "byId": {UUIDS[0]: [1]}, "tags": ["a", "b"], "none": []}]
 
     assert run(records) == code(
         """
@@ -94,16 +92,13 @@ def test_keys_that_are_not_identifiers_are_quoted() -> None:
 def test_tagged_union() -> None:
     output = run(list(events()))
 
-    assert output.endswith(
-        "export type RootType = FileRendered | InvoicePaid | UserSignedUp;\n"
-    )
+    assert output.endswith("export type RootType = FileRendered | InvoicePaid | UserSignedUp;\n")
     assert '  event_type: "invoice_paid";\n' in output
 
 
 def test_names_avoid_global_types() -> None:
     records: list[object] = [
-        {"type": "a" if i % 2 else "b", "a" if i % 2 else "b": i, "date": {"n": i}}
-        for i in range(40)
+        {"type": "a" if i % 2 else "b", "a" if i % 2 else "b": i, "date": {"n": i}} for i in range(40)
     ]
 
     output = run(records)
@@ -121,8 +116,6 @@ def test_output_type_checks(tmp_path: Path) -> None:
     source = tmp_path / "types.ts"
     source.write_text(run(records))
 
-    result = subprocess.run(
-        ["deno", "check", source.name], cwd=tmp_path, capture_output=True, text=True
-    )
+    result = subprocess.run(["deno", "check", source.name], cwd=tmp_path, capture_output=True, text=True)
 
     assert result.returncode == 0, result.stderr

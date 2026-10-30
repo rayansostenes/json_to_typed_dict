@@ -90,17 +90,11 @@ class Renderer(ABC):
         taken = set[str]()
         declared = (id for id in range(len(self.bodies)) if id not in self.inlined)
         for id in sorted(declared, key=lambda id: (self.paths[id].count("/"), id)):
-            name = next(
-                name
-                for name in map(self.record_name, record_bases(self.paths[id]))
-                if name not in taken
-            )
+            name = next(name for name in map(self.record_name, record_bases(self.paths[id])) if name not in taken)
             taken.add(name)
             self.names[id] = name
 
-    def type_str(
-        self, type_def: TypeDef, keep_name: bool = False, tag_key: str | None = None
-    ) -> str:
+    def type_str(self, type_def: TypeDef, keep_name: bool = False, tag_key: str | None = None) -> str:
         match type_def:
             case TagDef():
                 return self.literals(type_def.values)

@@ -18,9 +18,7 @@ class Workers:
     executor: Executor
     count: int
 
-    def map[R](
-        self, function: Callable[[Iterable[object]], R], records: Iterable[object]
-    ) -> list[R] | None:
+    def map[R](self, function: Callable[[Iterable[object]], R], records: Iterable[object]) -> list[R] | None:
         """`function` of each part of `records`, in order; None if they don't
         split, and `function` should run on them whole instead."""
         if not isinstance(records, Partitionable):
