@@ -222,6 +222,46 @@ def test_too_many_keys_make_a_map() -> None:
     assert discover_layout(records, Options(max_typed_dict_keys=65)) == Layout()
 
 
+STATES = ["AK", "AL", "AZ", "CA", "CO", "NY", "OH", "TX", "UT", "WA"]
+
+
+def test_keys_alike_with_values_alike_make_a_map() -> None:
+    records = [
+        {"approvals": {state: "2024-01-02" for state in STATES[i % 3 :]}} for i in range(9)
+    ]
+
+    assert discover_layout(records) == Layout(maps={"$/approvals"})
+
+
+FIELDS = ["id", "count", "total", "limit", "offset", "size", "page", "rank", "score"]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {state: i if i % 2 else "s" for i, state in enumerate(STATES)},
+        {key: 1 for key in FIELDS},
+        {state: 1 for state in STATES[:7]},
+    ],
+    ids=["mixed values", "keys unlike", "few keys"],
+)
+def test_records_stay_records(fields: dict[str, object]) -> None:
+    assert discover_layout([{"record": fields}]) == Layout()
+
+
+def test_map_like_children_do_not_split_their_parent() -> None:
+    # Which states an item has must not look like disorder a tag could explain
+    records = [
+        {
+            "kind": "a" if i % 2 else "b",
+            "approvals": {s: "2024-01-02" for s in STATES[: 2 + i % 2 * 8]},
+        }
+        for i in range(40)
+    ]
+
+    assert discover_layout(records) == Layout(maps={"$/approvals"})
+
+
 def test_key_limit_applies_after_tag_splitting() -> None:
     wide_a = {f"a{i}": i for i in range(40)}
     wide_b = {f"b{i}": i for i in range(40)}

@@ -3,6 +3,7 @@
 import functools
 import json
 import math
+import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field
@@ -25,6 +26,12 @@ UNTAGGED = "~"
 @functools.cache
 def looks_like_field(key: str) -> bool:
     return key.removeprefix("$").isidentifier()
+
+
+@functools.cache
+def key_pattern(key: str) -> str:
+    """Character classes of `key`: "AL" and "TX" -> "AA", "createdAt" -> "aaaaaaaAa"."""
+    return re.sub(r"[A-Z]", "A", re.sub(r"[a-z]", "a", re.sub(r"[0-9]", "9", key)))
 
 
 def ensure_reiterable(records: Iterable[object]) -> None:
@@ -166,6 +173,21 @@ class Shape:
             if self.scalars.setdefault(key, value) != value:
                 self.varying.add(key)
 
+    def uniform_keys(self, min_keys: int) -> str | None:
+        """Why the keys look like values of one kind (state codes, language
+        codes...), each with values of one kind, as in a map; None if not."""
+        if len(self.keys) < min_keys:
+            return None
+        patterns = {key_pattern(key) for key in self.keys}
+        kinds = set[str]().union(*self.kinds.values())
+        if len(patterns) > 1 or len(kinds) > 1:
+            return None
+        present = sum(self.keys.values()) / (len(self.keys) * self.count)
+        return (
+            f"{len(self.keys)} keys like {patterns.pop()!r}, all {kinds.pop()}, "
+            f"{present:.0%} present"
+        )
+
     def _add_scalars(self, obj: dict[str, object]) -> None:
         for key, value in obj.items():
             if isinstance(value, (str, int, float, bool)):
@@ -197,7 +219,12 @@ class Shape:
         return self.children[key]
 
     def _shape_children(self) -> Iterator[Shape]:
-        return (child for child in self.children.values() if not child.has_data_keys)
+        return (
+            child
+            for child in self.children.values()
+            if not child.has_data_keys
+            and not child.uniform_keys(self.options.min_uniform_map_keys)
+        )
 
     def data_cost(self) -> float:
         """Disorder of the shape: optional keys and keys with mixed value kinds."""
@@ -617,6 +644,9 @@ def decide(path: str, s: ShapeStats, options: Options, found: Layout) -> list[st
     if labels:
         found.unions[path] = labels
         return [f"untagged union {', '.join(labels)}", *notes]
+    if reason := s.shape.uniform_keys(options.min_uniform_map_keys):
+        found.maps.add(path)
+        return [f"map: {reason}", *notes]
     # Checked after splitting: a stream's root holds every variant's keys
     if len(s.shape.keys) > options.max_typed_dict_keys:
         found.maps.add(path)

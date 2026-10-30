@@ -36,6 +36,10 @@ class Options:
         default=64,
         metadata={"help": "objects with more keys (after tag splitting) become dict[str, ...]"},
     )
+    min_uniform_map_keys: int = field(
+        default=8,
+        metadata={"help": "keys alike, with values alike, that make an object a map"},
+    )
     min_split_gain: float = field(
         default=0.5,
         metadata={"help": "fraction of the shape disorder a tag must explain (0-1)"},
